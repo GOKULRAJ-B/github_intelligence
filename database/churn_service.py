@@ -1,4 +1,5 @@
-from datetime import datetime
+
+from datetime import datetime, timezone
 
 from database.db import SessionLocal
 from database.models import (
@@ -28,8 +29,18 @@ class ChurnService:
 
             contributors = (
                 session.query(Contributor)
+                .join(
+                    Commit,
+                    Commit.contributor_id == Contributor.id
+                )
+                .filter(
+                    Commit.repository_id == repository.id
+                )
+                .distinct()
                 .all()
             )
+
+            now = datetime.now(timezone.utc)
 
             for contributor in contributors:
 
@@ -48,8 +59,19 @@ class ChurnService:
                 if not latest_commit:
                     continue
 
+                last_commit = latest_commit.commit_time
+
+                if last_commit.tzinfo is None:
+                    last_commit = last_commit.replace(
+                        tzinfo=timezone.utc
+                    )
+                else:
+                    last_commit = last_commit.astimezone(
+                        timezone.utc
+                    )
+
                 inactive_days = (
-                    datetime.utcnow() - latest_commit.commit_time.replace(tzinfo=None)
+                    now - last_commit
                 ).days
 
                 status = (
@@ -69,7 +91,9 @@ class ChurnService:
 
                 if churn:
 
-                    churn.last_commit = latest_commit.commit_time
+                    churn.last_commit = last_commit.replace(
+                        tzinfo=None
+                    )
                     churn.inactive_days = inactive_days
                     churn.status = status
 
@@ -78,7 +102,9 @@ class ChurnService:
                     churn = DeveloperChurn(
                         repository_id=repository.id,
                         contributor_id=contributor.id,
-                        last_commit=latest_commit.commit_time,
+                        last_commit=last_commit.replace(
+                            tzinfo=None
+                        ),
                         inactive_days=inactive_days,
                         status=status,
                     )
@@ -92,9 +118,7 @@ class ChurnService:
         except Exception as e:
 
             session.rollback()
-
-            print(e)
-
+            print(f"Churn Error: {e}")
             raise
 
         finally:

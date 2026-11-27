@@ -31,7 +31,7 @@ def parse_pr_event(event):
 
         "repository": repository,
 
-        "pr_number": pr["number"],
+        "pr_number": pr.get("number") or event.get("number"),
 
         "author": pr["user"]["login"],
 

@@ -167,6 +167,7 @@ class RepositoryService:
 
             session.close()
 
+    
     def save_pull_request(self, pr):
 
         session = SessionLocal()
@@ -192,58 +193,55 @@ class RepositoryService:
                 .first()
             )
 
-            if existing:
-
-                print(
-                    f"Pull Request #{pr['pr_number']} already exists"
-                )
-
-                return
-
             created_at = None
             merged_at = None
             closed_at = None
 
             if pr["created_at"]:
-
                 created_at = datetime.fromisoformat(
-                    pr["created_at"].replace(
-                        "Z",
-                        "+00:00",
-                    )
+                    pr["created_at"].replace("Z", "+00:00")
                 )
 
             if pr["merged_at"]:
-
                 merged_at = datetime.fromisoformat(
-                    pr["merged_at"].replace(
-                        "Z",
-                        "+00:00",
-                    )
+                    pr["merged_at"].replace("Z", "+00:00")
                 )
 
             if pr["closed_at"]:
-
                 closed_at = datetime.fromisoformat(
-                    pr["closed_at"].replace(
-                        "Z",
-                        "+00:00",
-                    )
+                    pr["closed_at"].replace("Z", "+00:00")
                 )
 
-            db_pr = PullRequest(
-                pr_number=pr["pr_number"],
-                repository_id=repository.id,
-                contributor_id=contributor.id,
-                title=pr["title"],
-                state=pr["state"],
-                created_at=created_at,
-                merged_at=merged_at,
-                closed_at=closed_at,
-                merge_time_minutes=pr["merge_time_minutes"],
-            )
+            if existing:
 
-            session.add(db_pr)
+                print(f"Updating PR #{pr['pr_number']}")
+
+                existing.contributor_id = contributor.id
+                existing.title = pr["title"]
+                existing.state = pr["state"]
+                existing.created_at = created_at
+                existing.merged_at = merged_at
+                existing.closed_at = closed_at
+                existing.merge_time_minutes = pr["merge_time_minutes"]
+
+            else:
+
+                print(f"Inserting PR #{pr['pr_number']}")
+
+                db_pr = PullRequest(
+                    pr_number=pr["pr_number"],
+                    repository_id=repository.id,
+                    contributor_id=contributor.id,
+                    title=pr["title"],
+                    state=pr["state"],
+                    created_at=created_at,
+                    merged_at=merged_at,
+                    closed_at=closed_at,
+                    merge_time_minutes=pr["merge_time_minutes"],
+                )
+
+                session.add(db_pr)
+
             session.flush()
 
             metric = self.get_or_create_daily_metric(
@@ -251,61 +249,43 @@ class RepositoryService:
                 repository,
             )
 
-            if (
-                pr["state"] == "closed"
-                and pr["merged_at"]
-            ):
+            today = date.today()
 
-                metric.merged_prs += 1
-
-            elif pr["state"] == "open":
-
-                metric.open_prs += 1
-
-            merged_prs = (
+            all_prs = (
                 session.query(PullRequest)
-                .filter(
-                    PullRequest.repository_id == repository.id,
-                    PullRequest.merge_time_minutes.isnot(None),
-                )
+                .filter_by(repository_id=repository.id)
                 .all()
             )
 
-            if merged_prs:
+            # Current snapshot of open PRs
+            metric.open_prs = sum(
+                1 for p in all_prs if p.state == "open"
+            )
 
-                metric.avg_merge_time = int(
-                    sum(
-                        p.merge_time_minutes
-                        for p in merged_prs
-                    )
-                    / len(merged_prs)
-                )
+            # PRs merged today
+            metric.merged_prs = sum(
+                1 for p in all_prs
+                if p.merged_at and p.merged_at.date() == today
+            )
+
+            # Average merge time across all merged PRs
+            merge_times = [
+                p.merge_time_minutes
+                for p in all_prs
+                if p.merge_time_minutes is not None
+            ]
+
+            metric.avg_merge_time = (
+                int(sum(merge_times) / len(merge_times))
+                if merge_times else 0
+            )
 
             session.commit()
 
-            print(
-                f"Saved PR #{pr['pr_number']}"
-            )
-
-            print(
-                f"Merged PRs : {metric.merged_prs}"
-            )
-
-            print(
-                f"Open PRs   : {metric.open_prs}"
-            )
-
-            print(
-                f"Avg Merge  : {metric.avg_merge_time}"
-            )
-
-        except IntegrityError:
-
-            session.rollback()
-
-            print(
-                f"Duplicate PR #{pr['pr_number']}"
-            )
+            print(f"Saved PR #{pr['pr_number']}")
+            print(f"Open PRs: {metric.open_prs}")
+            print(f"Merged today: {metric.merged_prs}")
+            print(f"Average merge time: {metric.avg_merge_time}")
 
         except Exception as e:
 
@@ -318,6 +298,7 @@ class RepositoryService:
         finally:
 
             session.close()
+
     
     def save_hotspot(self, file):
 

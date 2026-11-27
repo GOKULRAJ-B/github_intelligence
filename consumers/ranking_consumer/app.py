@@ -23,7 +23,7 @@ print("Ranking Consumer Connected", flush=True)
 while True:
 
     records = consumer.poll(timeout_ms=5000)
-
+    print("Poll returned:", records)
     if not records:
         continue
 
@@ -37,7 +37,7 @@ while True:
             print(event)
 
             data = parse_push_event(event)
-
+            print(type(data))
             print(data)
 
             print("Updating ranking for:", data["repository"])

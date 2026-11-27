@@ -36,7 +36,8 @@ while True:
         for message in messages:
 
             event = message.value
-
+            print("EVENT RECEIVED:")
+            print(event)
             pr = parse_pr_event(event)
 
             service.process_pr(pr)

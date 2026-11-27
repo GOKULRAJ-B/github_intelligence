@@ -9,9 +9,11 @@ from database.models import (
 
 
 class RankingService:
+    
 
     def update_ranking(self, repository_name):
-
+        print("update_ranking called")
+        print("Repository:", repository_name)
         session = SessionLocal()
 
         try:
@@ -21,17 +23,27 @@ class RankingService:
                 .filter_by(name=repository_name)
                 .first()
             )
-
+            print("Repository object:", repository)
             if not repository:
                 return
 
             contributors = (
                 session.query(Contributor)
+                .join(Commit, Commit.contributor_id == Contributor.id)
+                .filter(Commit.repository_id == repository.id)
+                .union(
+                 session.query(Contributor)
+                .join(PullRequest, PullRequest.contributor_id == Contributor.id)
+                .filter(
+                PullRequest.repository_id == repository.id,
+                PullRequest.merged_at.isnot(None),
+                )
+                )
                 .all()
             )
 
             for contributor in contributors:
-
+                print("Contributor:", contributor.id, contributor.username)
                 commit_count = (
                     session.query(Commit)
                     .filter(
@@ -40,7 +52,7 @@ class RankingService:
                     )
                     .count()
                 )
-
+                print("Commit count:", commit_count)
                 merged_prs = (
                     session.query(PullRequest)
                     .filter(
@@ -50,7 +62,7 @@ class RankingService:
                     )
                     .count()
                 )
-
+                print("Merged PRs =", merged_prs)
                 score = commit_count + (merged_prs * 5)
 
                 ranking = (
